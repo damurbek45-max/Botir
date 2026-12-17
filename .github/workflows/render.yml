@@ -1,0 +1,48 @@
+name: Render 2-qism
+on:
+  workflow_dispatch:
+  push:
+    paths: ['*.zip', '.github/workflows/render.yml']
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip ochish va ovoz tayyorlash
+        run: |
+          mkdir work && unzip -o "$(ls -t *.zip | head -1)" -d work
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install --break-system-packages edge-tts numpy
+          cd work && python3 prepare.py && python3 audio.py
+      - uses: actions/upload-artifact@v4
+        with: { name: work, path: work }
+  render:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: work }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          npm install
+          npx playwright install --with-deps chromium
+          node render.js ${{ matrix.part }}/8
+      - uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.part }}", path: "part*.mp4" }
+  video:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          for i in 0 1 2 3 4 5 6 7; do echo "file 'part$i.mp4'"; done > list.txt
+          ffmpeg -f concat -safe 0 -i list.txt -i audio.wav -c:v copy -c:a aac -b:a 192k -shortest botir-2-qism.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: botir-2-qism-VIDEO, path: botir-2-qism.mp4 }
